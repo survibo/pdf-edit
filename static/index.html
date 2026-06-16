@@ -1,0 +1,895 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PDF Editor</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.10.38/pdf.min.mjs" type="module"></script>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #151515;
+        --muted: #63605a;
+        --line: #d9d4ca;
+        --paper: #f7f2e8;
+        --panel: #fffdf8;
+        --accent: #c5382f;
+        --accent-ink: #ffffff;
+        --shadow: 0 16px 40px rgba(27, 24, 19, 0.16);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+
+      body {
+        background:
+          linear-gradient(90deg, rgba(21, 21, 21, 0.035) 1px, transparent 1px),
+          linear-gradient(rgba(21, 21, 21, 0.03) 1px, transparent 1px),
+          var(--paper);
+        background-size: 28px 28px;
+        color: var(--ink);
+        font-family: "Aptos", "Segoe UI", sans-serif;
+        overflow: hidden;
+      }
+
+      button,
+      input {
+        font: inherit;
+      }
+
+      .app {
+        display: grid;
+        grid-template-rows: auto 1fr;
+        height: 100%;
+      }
+
+      .toolbar {
+        align-items: center;
+        background: rgba(255, 253, 248, 0.94);
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        gap: 10px;
+        min-height: 64px;
+        padding: 10px 16px;
+        position: relative;
+        z-index: 5;
+      }
+
+      .toolbar::before {
+        background: var(--accent);
+        content: "";
+        height: 4px;
+        left: 0;
+        position: absolute;
+        right: 0;
+        top: 0;
+      }
+
+      .brand {
+        align-items: baseline;
+        display: flex;
+        gap: 8px;
+        margin-right: 12px;
+        min-width: max-content;
+      }
+
+      .brand strong {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 22px;
+        letter-spacing: 0;
+      }
+
+      .brand span {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700;
+        text-transform: uppercase;
+      }
+
+      .button {
+        align-items: center;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--ink);
+        cursor: pointer;
+        display: inline-flex;
+        gap: 8px;
+        height: 38px;
+        justify-content: center;
+        padding: 0 13px;
+        transition:
+          border-color 140ms ease,
+          box-shadow 140ms ease,
+          transform 140ms ease;
+        white-space: nowrap;
+      }
+
+      .button:hover:not(:disabled) {
+        border-color: #a6a096;
+        box-shadow: 0 7px 16px rgba(27, 24, 19, 0.1);
+        transform: translateY(-1px);
+      }
+
+      .button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-ink);
+      }
+
+      .button:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+      }
+
+      .button svg {
+        height: 17px;
+        width: 17px;
+      }
+
+      .zoom {
+        align-items: center;
+        background: #efe7d9;
+        border: 1px solid #d8cbb8;
+        border-radius: 6px;
+        display: inline-flex;
+        font-weight: 700;
+        height: 38px;
+        justify-content: center;
+        min-width: 76px;
+        padding: 0 10px;
+      }
+
+      .status {
+        color: var(--muted);
+        flex: 1;
+        font-size: 13px;
+        min-width: 120px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .workspace {
+        overflow: auto;
+        padding: 28px max(18px, calc((100vw - 980px) / 2));
+        position: relative;
+      }
+
+      .empty {
+        align-items: center;
+        display: flex;
+        height: 100%;
+        justify-content: center;
+        min-height: 360px;
+        text-align: center;
+      }
+
+      .empty-inner {
+        max-width: 460px;
+      }
+
+      .empty h1 {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 42px;
+        font-weight: 700;
+        letter-spacing: 0;
+        line-height: 1;
+        margin: 0 0 12px;
+      }
+
+      .empty p {
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.5;
+        margin: 0;
+      }
+
+      .pages {
+        align-items: center;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+        min-width: max-content;
+      }
+
+      .workspace.loading .pages {
+        height: 0;
+        overflow: hidden;
+        pointer-events: none;
+        visibility: hidden;
+      }
+
+      .loading-state {
+        align-items: center;
+        display: none;
+        justify-content: center;
+        min-height: 420px;
+        width: 100%;
+      }
+
+      .workspace.loading .loading-state {
+        display: flex;
+      }
+
+      .loading-panel {
+        background: rgba(255, 253, 248, 0.94);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        box-shadow: var(--shadow);
+        max-width: min(460px, calc(100vw - 36px));
+        padding: 22px;
+        width: 100%;
+      }
+
+      .loading-title {
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 24px;
+        font-weight: 700;
+        letter-spacing: 0;
+        margin-bottom: 8px;
+      }
+
+      .loading-text {
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 700;
+        margin-bottom: 14px;
+      }
+
+      .loading-track {
+        background: #e7dccb;
+        border: 1px solid #d8cbb8;
+        border-radius: 999px;
+        height: 12px;
+        overflow: hidden;
+      }
+
+      .loading-fill {
+        background: var(--accent);
+        height: 100%;
+        transform-origin: left center;
+        transition: width 180ms ease;
+        width: 0%;
+      }
+
+      .page-shell {
+        position: relative;
+      }
+
+      .page-meta {
+        align-items: center;
+        display: flex;
+        gap: 8px;
+        justify-content: space-between;
+        margin-bottom: 7px;
+      }
+
+      .page-number {
+        background: rgba(255, 253, 248, 0.9);
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700;
+        padding: 5px 8px;
+      }
+
+      .delete-page {
+        background: #251f1b;
+        border-color: #251f1b;
+        color: white;
+        height: 30px;
+        padding: 0 10px;
+      }
+
+      .page-frame {
+        background: white;
+        box-shadow: var(--shadow);
+        line-height: 0;
+        position: relative;
+      }
+
+      .page-image {
+        display: block;
+        height: auto;
+        user-select: none;
+      }
+
+      .overlay {
+        cursor: crosshair;
+        inset: 0;
+        position: absolute;
+      }
+
+      .selection {
+        background: rgba(197, 56, 47, 0.12);
+        border: 2px dashed var(--accent);
+        display: none;
+        pointer-events: none;
+        position: absolute;
+      }
+
+      .selection.active {
+        display: block;
+      }
+
+      .busy .page-frame {
+        opacity: 0.58;
+      }
+
+      .toast {
+        background: #251f1b;
+        border-radius: 6px;
+        bottom: 18px;
+        color: white;
+        left: 50%;
+        max-width: min(520px, calc(100vw - 32px));
+        opacity: 0;
+        padding: 10px 14px;
+        pointer-events: none;
+        position: fixed;
+        transform: translate(-50%, 8px);
+        transition:
+          opacity 160ms ease,
+          transform 160ms ease;
+        z-index: 10;
+      }
+
+      .toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      .hidden {
+        display: none;
+      }
+
+      @media (max-width: 720px) {
+        .toolbar {
+          flex-wrap: wrap;
+          min-height: 112px;
+        }
+
+        .brand {
+          width: 100%;
+        }
+
+        .status {
+          flex-basis: 100%;
+          order: 10;
+        }
+
+        .workspace {
+          padding: 18px 12px;
+        }
+
+        .empty h1 {
+          font-size: 34px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="app">
+      <header class="toolbar">
+        <div class="brand">
+          <strong>PDF Editor</strong>
+          <span>local</span>
+        </div>
+        <input id="fileInput" class="hidden" type="file" accept="application/pdf" />
+        <button id="uploadButton" class="button primary" type="button" title="Upload PDF">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m0-12 4 4m-4-4-4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          Upload PDF
+        </button>
+        <button id="downloadButton" class="button" type="button" disabled title="Download PDF">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v12m0 0 4-4m-4 4-4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+          Download
+        </button>
+        <div id="zoomDisplay" class="zoom">100%</div>
+        <div id="status" class="status">No PDF loaded</div>
+      </header>
+
+      <main id="workspace" class="workspace">
+        <section id="emptyState" class="empty">
+          <div class="empty-inner">
+            <h1>Edit the page, not a copy.</h1>
+            <p>Upload a PDF, drag over text or images to select a region, then press Delete to permanently redact that content.</p>
+          </div>
+        </section>
+        <section id="loadingState" class="loading-state" aria-live="polite">
+          <div class="loading-panel">
+            <div class="loading-title">Rendering pages</div>
+            <div id="loadingText" class="loading-text">Preparing PDF images...</div>
+            <div class="loading-track" aria-hidden="true">
+              <div id="loadingFill" class="loading-fill"></div>
+            </div>
+          </div>
+        </section>
+        <section id="pages" class="pages" aria-label="PDF pages"></section>
+      </main>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      const BASE_URL = window.location.origin;
+      const RENDER_SCALE = 150 / 72;
+      const MIN_ZOOM = 0.3;
+      const MAX_ZOOM = 3;
+
+      const fileInput = document.getElementById("fileInput");
+      const uploadButton = document.getElementById("uploadButton");
+      const downloadButton = document.getElementById("downloadButton");
+      const zoomDisplay = document.getElementById("zoomDisplay");
+      const statusEl = document.getElementById("status");
+      const workspace = document.getElementById("workspace");
+      const emptyState = document.getElementById("emptyState");
+      const loadingState = document.getElementById("loadingState");
+      const loadingText = document.getElementById("loadingText");
+      const loadingFill = document.getElementById("loadingFill");
+      const pagesEl = document.getElementById("pages");
+      const toastEl = document.getElementById("toast");
+
+      let sessionId = null;
+      let totalPages = 0;
+      let zoom = 1;
+      let selection = null;
+      let drag = null;
+      let historyStack = [];
+      let toastTimer = null;
+
+      function showToast(message) {
+        toastEl.textContent = message;
+        toastEl.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2400);
+      }
+
+      function setStatus(message) {
+        statusEl.textContent = message;
+      }
+
+      function showLoading(message, loaded = 0, total = 1) {
+        workspace.classList.add("loading");
+        loadingState.classList.remove("hidden");
+        updateLoadingProgress(message, loaded, total);
+      }
+
+      function hideLoading() {
+        workspace.classList.remove("loading");
+        loadingState.classList.add("hidden");
+      }
+
+      function updateLoadingProgress(message, loaded, total) {
+        const safeTotal = Math.max(total, 1);
+        const percent = Math.min(100, Math.max(0, (loaded / safeTotal) * 100));
+        loadingText.textContent = message;
+        loadingFill.style.width = `${percent}%`;
+      }
+
+      async function apiFetch(path, options) {
+        const response = await fetch(`${BASE_URL}${path}`, options);
+        if (!response.ok) {
+          let detail = response.statusText;
+          try {
+            const data = await response.json();
+            detail = data.detail || detail;
+          } catch {
+            detail = await response.text();
+          }
+          throw new Error(detail);
+        }
+        return response;
+      }
+
+      function clearSelection() {
+        if (selection?.element) {
+          selection.element.classList.remove("active");
+          selection.element.removeAttribute("style");
+        }
+        selection = null;
+      }
+
+      function cancelSelection() {
+        if (drag) {
+          window.removeEventListener("mousemove", updateSelection);
+          window.removeEventListener("mouseup", endSelection);
+          drag = null;
+        }
+        document.querySelectorAll(".selection.active").forEach((element) => {
+          element.classList.remove("active");
+          element.removeAttribute("style");
+        });
+        selection = null;
+      }
+
+      function applyImageZoom(img) {
+        if (img.naturalWidth) {
+          img.style.width = `${img.naturalWidth * zoom}px`;
+        }
+      }
+
+      function applyZoom() {
+        document.querySelectorAll(".page-image").forEach((img) => {
+          applyImageZoom(img);
+        });
+        zoomDisplay.textContent = `${Math.round(zoom * 100)}%`;
+      }
+
+      function setZoom(nextZoom) {
+        cancelSelection();
+        zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom));
+        applyZoom();
+      }
+
+      function updateDownloadState() {
+        downloadButton.disabled = !sessionId;
+      }
+
+      function renumberPages() {
+        [...pagesEl.querySelectorAll(".page-shell")].forEach((shell, index) => {
+          const pageNumber = index + 1;
+          shell.dataset.pageNumber = String(pageNumber);
+          shell.querySelector(".page-number").textContent = `Page ${pageNumber}`;
+          shell.querySelector(".delete-page").dataset.pageNumber = String(pageNumber);
+        });
+      }
+
+      function createPageElement(pageNumber) {
+        const shell = document.createElement("article");
+        shell.className = "page-shell";
+        shell.dataset.pageNumber = String(pageNumber);
+
+        const meta = document.createElement("div");
+        meta.className = "page-meta";
+
+        const label = document.createElement("div");
+        label.className = "page-number";
+        label.textContent = `Page ${pageNumber}`;
+
+        const deleteButton = document.createElement("button");
+        deleteButton.className = "button delete-page";
+        deleteButton.type = "button";
+        deleteButton.dataset.pageNumber = String(pageNumber);
+        deleteButton.title = "Delete page";
+        deleteButton.textContent = "Delete Page";
+        deleteButton.addEventListener("click", () => deletePage(Number(shell.dataset.pageNumber)));
+
+        meta.append(label, deleteButton);
+
+        const frame = document.createElement("div");
+        frame.className = "page-frame";
+
+        const img = document.createElement("img");
+        img.className = "page-image";
+        img.alt = `Page ${pageNumber}`;
+        img.draggable = false;
+        img.addEventListener("load", () => applyImageZoom(img));
+
+        const overlay = document.createElement("div");
+        overlay.className = "overlay";
+        overlay.addEventListener("mousedown", (event) => beginSelection(event, shell));
+
+        const selectionBox = document.createElement("div");
+        selectionBox.className = "selection";
+
+        frame.append(img, overlay, selectionBox);
+        shell.append(meta, frame);
+        return shell;
+      }
+
+      function renderUrl(pageNumber) {
+        return `${BASE_URL}/render/${sessionId}/${pageNumber}?v=${Date.now()}`;
+      }
+
+      async function renderPage(pageNumber) {
+        const shell = pagesEl.querySelector(`[data-page-number="${pageNumber}"]`);
+        if (!shell) return;
+
+        shell.classList.add("busy");
+        const img = shell.querySelector(".page-image");
+        await new Promise((resolve, reject) => {
+          img.onload = () => {
+            applyImageZoom(img);
+            zoomDisplay.textContent = `${Math.round(zoom * 100)}%`;
+            shell.classList.remove("busy");
+            resolve();
+          };
+          img.onerror = () => {
+            shell.classList.remove("busy");
+            reject(new Error(`Could not render page ${pageNumber}`));
+          };
+          img.src = renderUrl(pageNumber);
+        });
+      }
+
+      async function renderAllPages() {
+        cancelSelection();
+        pagesEl.innerHTML = "";
+        emptyState.classList.toggle("hidden", totalPages > 0);
+        showLoading("Preparing PDF images...", 0, totalPages);
+
+        const fragment = document.createDocumentFragment();
+        for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) {
+          fragment.append(createPageElement(pageNumber));
+        }
+        pagesEl.append(fragment);
+
+        try {
+          for (let pageNumber = 1; pageNumber <= totalPages; pageNumber += 1) {
+            updateLoadingProgress(
+              `Rendering page ${pageNumber} of ${totalPages}...`,
+              pageNumber - 1,
+              totalPages,
+            );
+            await renderPage(pageNumber);
+            updateLoadingProgress(
+              `Rendered ${pageNumber} of ${totalPages} pages`,
+              pageNumber,
+              totalPages,
+            );
+          }
+          setStatus(`${totalPages} page${totalPages === 1 ? "" : "s"} loaded`);
+        } finally {
+          hideLoading();
+        }
+      }
+
+      function beginSelection(event, shell) {
+        if (!sessionId || event.button !== 0) return;
+        event.preventDefault();
+
+        const overlay = event.currentTarget;
+        const rect = overlay.getBoundingClientRect();
+        const startX = event.clientX - rect.left;
+        const startY = event.clientY - rect.top;
+        const box = shell.querySelector(".selection");
+
+        cancelSelection();
+        drag = { shell, overlay, box, startX, startY };
+        selection = {
+          pageNumber: Number(shell.dataset.pageNumber),
+          element: box,
+          x: startX,
+          y: startY,
+          width: 0,
+          height: 0,
+        };
+
+        drawSelection(startX, startY, 0, 0);
+        window.addEventListener("mousemove", updateSelection);
+        window.addEventListener("mouseup", endSelection, { once: true });
+      }
+
+      function drawSelection(x, y, width, height) {
+        if (!drag) return;
+        const left = Math.min(drag.startX, x);
+        const top = Math.min(drag.startY, y);
+        const normalizedWidth = Math.abs(width);
+        const normalizedHeight = Math.abs(height);
+
+        Object.assign(drag.box.style, {
+          left: `${left}px`,
+          top: `${top}px`,
+          width: `${normalizedWidth}px`,
+          height: `${normalizedHeight}px`,
+        });
+        drag.box.classList.add("active");
+
+        selection = {
+          pageNumber: Number(drag.shell.dataset.pageNumber),
+          element: drag.box,
+          x: left,
+          y: top,
+          width: normalizedWidth,
+          height: normalizedHeight,
+        };
+      }
+
+      function updateSelection(event) {
+        if (!drag) return;
+
+        const rect = drag.overlay.getBoundingClientRect();
+        const x = Math.min(Math.max(event.clientX - rect.left, 0), rect.width);
+        const y = Math.min(Math.max(event.clientY - rect.top, 0), rect.height);
+        drawSelection(x, y, x - drag.startX, y - drag.startY);
+      }
+
+      function endSelection() {
+        window.removeEventListener("mousemove", updateSelection);
+        drag = null;
+
+        if (selection && (selection.width < 4 || selection.height < 4)) {
+          clearSelection();
+        }
+      }
+
+      async function pushHistory() {
+        const response = await apiFetch(`/download/${sessionId}`);
+        const blob = await response.blob();
+        const dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result);
+          reader.onerror = () => reject(reader.error);
+          reader.readAsDataURL(blob);
+        });
+        historyStack.push(dataUrl);
+      }
+
+      function dataUrlToFile(dataUrl) {
+        const [meta, base64] = dataUrl.split(",");
+        const mime = meta.match(/data:(.*);base64/)?.[1] || "application/pdf";
+        const binary = atob(base64);
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+          bytes[index] = binary.charCodeAt(index);
+        }
+        return new File([bytes], "restored.pdf", { type: mime });
+      }
+
+      async function uploadFile(file, preserveHistory = false) {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        setStatus("Uploading PDF...");
+        const response = await apiFetch("/upload", {
+          method: "POST",
+          body: formData,
+        });
+        const data = await response.json();
+        sessionId = data.session_id;
+        totalPages = data.total_pages;
+        if (!preserveHistory) {
+          historyStack = [];
+        }
+        updateDownloadState();
+        await renderAllPages();
+      }
+
+      async function deleteSelectedRegion() {
+        if (!selection || !sessionId) return;
+
+        const currentSelection = { ...selection };
+        const pdfRect = {
+          x: currentSelection.x / zoom / RENDER_SCALE,
+          y: currentSelection.y / zoom / RENDER_SCALE,
+          width: currentSelection.width / zoom / RENDER_SCALE,
+          height: currentSelection.height / zoom / RENDER_SCALE,
+        };
+
+        try {
+          setStatus("Deleting selected region...");
+          await pushHistory();
+          await apiFetch("/delete-region", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              session_id: sessionId,
+              page_number: currentSelection.pageNumber,
+              ...pdfRect,
+            }),
+          });
+          cancelSelection();
+          await renderPage(currentSelection.pageNumber);
+          setStatus(`Region deleted from page ${currentSelection.pageNumber}`);
+        } catch (error) {
+          showToast(error.message);
+          setStatus("Delete region failed");
+        }
+      }
+
+      async function deletePage(pageNumber) {
+        if (!sessionId) return;
+        if (!confirm(`Delete page ${pageNumber}?`)) return;
+
+        try {
+          setStatus(`Deleting page ${pageNumber}...`);
+          await pushHistory();
+          const response = await apiFetch("/delete-page", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              session_id: sessionId,
+              page_number: pageNumber,
+            }),
+          });
+          const data = await response.json();
+          totalPages = data.total_pages;
+          pagesEl.querySelector(`[data-page-number="${pageNumber}"]`)?.remove();
+          renumberPages();
+          emptyState.classList.toggle("hidden", totalPages > 0);
+          cancelSelection();
+          setStatus(`Page ${pageNumber} deleted`);
+        } catch (error) {
+          showToast(error.message);
+          setStatus("Delete page failed");
+        }
+      }
+
+      async function undo() {
+        if (!historyStack.length) {
+          showToast("Nothing to undo");
+          return;
+        }
+
+        try {
+          const dataUrl = historyStack.pop();
+          setStatus("Restoring previous PDF...");
+          await uploadFile(dataUrlToFile(dataUrl), true);
+          setStatus("Undo complete");
+        } catch (error) {
+          showToast(error.message);
+          setStatus("Undo failed");
+        }
+      }
+
+      uploadButton.addEventListener("click", () => fileInput.click());
+
+      fileInput.addEventListener("change", async () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+
+        try {
+          await uploadFile(file);
+        } catch (error) {
+          showToast(error.message);
+          setStatus("Upload failed");
+        } finally {
+          fileInput.value = "";
+        }
+      });
+
+      downloadButton.addEventListener("click", () => {
+        if (!sessionId) return;
+        window.location.href = `${BASE_URL}/download/${sessionId}`;
+      });
+
+      workspace.addEventListener("wheel", (event) => {
+        if (!event.ctrlKey) return;
+        event.preventDefault();
+        const direction = event.deltaY > 0 ? -0.1 : 0.1;
+        setZoom(Math.round((zoom + direction) * 10) / 10);
+      }, { passive: false });
+
+      window.addEventListener("keydown", async (event) => {
+        const key = event.key.toLowerCase();
+        if (event.ctrlKey && (key === "+" || key === "=")) {
+          event.preventDefault();
+          setZoom(Math.round((zoom + 0.1) * 10) / 10);
+          return;
+        }
+        if (event.ctrlKey && key === "-") {
+          event.preventDefault();
+          setZoom(Math.round((zoom - 0.1) * 10) / 10);
+          return;
+        }
+        if (event.ctrlKey && key === "z") {
+          event.preventDefault();
+          await undo();
+          return;
+        }
+        if (event.key === "Delete" && selection) {
+          event.preventDefault();
+          await deleteSelectedRegion();
+        }
+        if (event.key === "Escape") {
+          cancelSelection();
+        }
+      });
+    </script>
+  </body>
+</html>
